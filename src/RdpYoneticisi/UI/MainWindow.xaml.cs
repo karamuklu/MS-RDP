@@ -1,0 +1,236 @@
+using Microsoft.Win32;
+using System.Collections.ObjectModel;
+using System.Diagnostics;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using RdpYoneticisi.Models;
+using RdpYoneticisi.Services;
+
+namespace RdpYoneticisi.UI;
+
+public partial class MainWindow : Window
+{
+    private readonly ObservableCollection<ConnectionProfile> _connections = [];
+    private readonly ConnectionStore _store = new();
+    private readonly SettingsStore _settingsStore = new();
+    private readonly CredentialProtector _protector = new();
+    private readonly PingService _ping = new();
+    private readonly RdpSessionManager _sessions = new();
+    private readonly UpdateService _updates = new();
+    private readonly AppSettings _settings;
+    private readonly System.Windows.Forms.NotifyIcon _tray;
+    private bool _allowClose;
+    private bool _manualDark = ThemeService.IsSystemDark();
+
+    public MainWindow()
+    {
+        InitializeComponent();
+        _settings = _settingsStore.Load();
+        SidebarColumn.Width = new GridLength(_settings.SidebarVisible ? _settings.SidebarWidth : 0);
+        Sidebar.Visibility = _settings.SidebarVisible ? Visibility.Visible : Visibility.Collapsed;
+        _tray = new System.Windows.Forms.NotifyIcon { Text = "RDP Yöneticisi", Visible = true, Icon = System.Drawing.SystemIcons.Application };
+        _tray.DoubleClick += (_, _) => Dispatcher.Invoke(RestoreFromTray);
+        var menu = new System.Windows.Forms.ContextMenuStrip();
+        menu.Items.Add("Göster", null, (_, _) => Dispatcher.Invoke(RestoreFromTray));
+        menu.Items.Add("Çıkış", null, (_, _) => Dispatcher.Invoke(ExitApplication));
+        _tray.ContextMenuStrip = menu;
+        Loaded += async (_, _) => { _connections.Clear(); foreach (var item in await _store.LoadAsync()) _connections.Add(item); RefreshTree(); _ = RefreshPingsAsync(); };
+    }
+
+    private void RefreshTree()
+    {
+        ConnectionTree.Items.Clear();
+        var filter = SearchBox.Text.Trim();
+        var items = _connections.Where(c => string.IsNullOrEmpty(filter) || c.Name.Contains(filter, StringComparison.CurrentCultureIgnoreCase) || c.Server.Contains(filter, StringComparison.OrdinalIgnoreCase));
+        foreach (var group in items.GroupBy(c => string.IsNullOrWhiteSpace(c.Group) ? "Genel" : c.Group).OrderBy(g => g.Key))
+        {
+            var root = new TreeViewItem { Header = $"▾  {group.Key}", Tag = group.Key, IsExpanded = true, Padding = new Thickness(4) };
+            foreach (var profile in group.OrderBy(c => c.Name)) root.Items.Add(CreateConnectionNode(profile));
+            ConnectionTree.Items.Add(root);
+        }
+    }
+
+    private TreeViewItem CreateConnectionNode(ConnectionProfile profile)
+    {
+        var dot = new System.Windows.Shapes.Ellipse { Width = 9, Height = 9, Fill = profile.IsOnline switch { true => Brushes.LimeGreen, false => Brushes.IndianRed, _ => Brushes.Gray }, Margin = new Thickness(0, 0, 9, 0) };
+        var title = new TextBlock { Text = profile.Name, FontWeight = FontWeights.SemiBold };
+        var address = new TextBlock { Text = profile.DisplayAddress, FontSize = 11, Foreground = (Brush)FindResource("MutedBrush") };
+        var text = new StackPanel(); text.Children.Add(title); text.Children.Add(address);
+        var panel = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(2, 4, 2, 4) }; panel.Children.Add(dot); panel.Children.Add(text);
+        var node = new TreeViewItem { Header = panel, Tag = profile, ToolTip = profile.Notes, Padding = new Thickness(2) };
+        node.PreviewMouseMove += ConnectionNode_MouseMove;
+        var menu = new ContextMenu();
+        menu.Items.Add(Menu("Bağlan", (_, _) => OpenSession(profile)));
+        menu.Items.Add(Menu("Düzenle", async (_, _) => await EditAsync(profile)));
+        menu.Items.Add(Menu("Çoğalt", async (_, _) => { _connections.Add(profile.Clone()); await SaveAndRefreshAsync(); }));
+        menu.Items.Add(new Separator());
+        var move = new MenuItem { Header = "Gruba taşı" };
+        foreach (var group in _connections.Select(c => c.Group).Where(g => !string.IsNullOrWhiteSpace(g)).Distinct().Order()) move.Items.Add(Menu(group, async (_, _) => { profile.Group = group; await SaveAndRefreshAsync(); }));
+        menu.Items.Add(move);
+        menu.Items.Add(Menu("Sil", async (_, _) => await DeleteAsync(profile)));
+        node.ContextMenu = menu;
+        return node;
+    }
+
+    private static MenuItem Menu(string text, RoutedEventHandler action) { var item = new MenuItem { Header = text }; item.Click += action; return item; }
+
+    private async Task RefreshPingsAsync()
+    {
+        foreach (var profile in _connections) profile.IsOnline = await _ping.IsReachableAsync(profile);
+        RefreshTree();
+    }
+
+    private void ConnectionTree_MouseDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if ((e.OriginalSource as DependencyObject)?.FindAncestor<TreeViewItem>()?.Tag is ConnectionProfile profile) OpenSession(profile);
+    }
+
+    private void OpenSession(ConnectionProfile profile)
+    {
+        var existing = SessionTabs.Items.OfType<TabItem>().FirstOrDefault(t => t.Tag is ConnectionProfile p && p.Id == profile.Id);
+        if (existing is not null) { SessionTabs.SelectedItem = existing; return; }
+        var view = _sessions.GetOrCreate(profile, _protector);
+        var dot = new System.Windows.Shapes.Ellipse { Width = 8, Height = 8, Fill = Brushes.Goldenrod, Margin = new Thickness(0, 0, 7, 0) };
+        var label = new TextBlock { Text = profile.Name, VerticalAlignment = VerticalAlignment.Center };
+        var close = new Button { Content = "×", Width = 25, Height = 24, Padding = new Thickness(0), Margin = new Thickness(8, 0, 0, 0), Background = Brushes.Transparent };
+        var header = new StackPanel { Orientation = Orientation.Horizontal }; header.Children.Add(dot); header.Children.Add(label); header.Children.Add(close);
+        var tab = new TabItem { Header = header, Content = view, Tag = profile, AllowDrop = true };
+        tab.PreviewMouseMove += Tab_PreviewMouseMove;
+        close.Click += (_, e) => { e.Handled = true; CloseTab(tab); };
+        view.StateChanged += (_, state) => { dot.Fill = state == "Bağlandı" ? Brushes.LimeGreen : state == "Bağlanıyor" ? Brushes.Goldenrod : Brushes.IndianRed; StatusText.Text = $"{profile.Name}: {state}"; };
+        SessionTabs.Items.Add(tab); SessionTabs.SelectedItem = tab; EmptyState.Visibility = Visibility.Collapsed;
+    }
+
+    private void CloseTab(TabItem tab)
+    {
+        if (tab.Tag is ConnectionProfile p) _sessions.Remove(p.Id);
+        SessionTabs.Items.Remove(tab);
+        EmptyState.Visibility = SessionTabs.Items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private async void NewConnection_Click(object sender, RoutedEventArgs e)
+    {
+        var profile = new ConnectionProfile();
+        var editor = new ConnectionEditorWindow(profile, _protector) { Owner = this };
+        if (editor.ShowDialog() == true) { _connections.Add(profile); await SaveAndRefreshAsync(); }
+    }
+
+    private async Task EditAsync(ConnectionProfile profile)
+    {
+        var editor = new ConnectionEditorWindow(profile, _protector) { Owner = this };
+        if (editor.ShowDialog() == true) await SaveAndRefreshAsync();
+    }
+
+    private async Task DeleteAsync(ConnectionProfile profile)
+    {
+        if (MessageBox.Show($"'{profile.Name}' bağlantısı silinsin mi?", "Bağlantıyı sil", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+        _connections.Remove(profile); _sessions.Remove(profile.Id); await SaveAndRefreshAsync();
+    }
+
+    private async Task SaveAndRefreshAsync() { await _store.SaveAsync(_connections); RefreshTree(); }
+    private void SearchBox_TextChanged(object sender, TextChangedEventArgs e) => RefreshTree();
+
+    private void ToggleSidebar_Click(object sender, RoutedEventArgs e) => ToggleSidebar();
+    private void ToggleSidebar()
+    {
+        var show = SidebarColumn.Width.Value < 5;
+        if (show) Sidebar.Visibility = Visibility.Visible;
+        var animation = new GridLengthAnimation { From = SidebarColumn.Width, To = new GridLength(show ? _settings.SidebarWidth : 0), Duration = TimeSpan.FromMilliseconds(180) };
+        animation.Completed += (_, _) => { if (!show) Sidebar.Visibility = Visibility.Collapsed; };
+        SidebarColumn.BeginAnimation(ColumnDefinition.WidthProperty, animation);
+        _settings.SidebarVisible = show; _settingsStore.Save(_settings);
+    }
+
+    private void GridSplitter_DragCompleted(object sender, System.Windows.Controls.Primitives.DragCompletedEventArgs e)
+    {
+        if (SidebarColumn.Width.Value > 100) { _settings.SidebarWidth = SidebarColumn.Width.Value; _settingsStore.Save(_settings); }
+    }
+
+    private void Window_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key == Key.B && Keyboard.Modifiers.HasFlag(ModifierKeys.Control)) { ToggleSidebar(); e.Handled = true; }
+        if (e.Key == Key.F11 && SessionTabs.SelectedItem is TabItem { Content: RdpSessionView view }) { view.ToggleFullScreen(); e.Handled = true; }
+    }
+
+    private async void CheckUpdates_Click(object sender, RoutedEventArgs e)
+    {
+        StatusText.Text = "Güncellemeler kontrol ediliyor…";
+        var result = await _updates.CheckAsync(_settings.GitHubRepository);
+        StatusText.Text = "Hazır";
+        if (result.Error is not null) { MessageBox.Show("Güncelleme denetlenemedi:\n" + result.Error, "Güncelleme", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
+        if (!result.Available) { MessageBox.Show($"En güncel sürümü kullanıyorsunuz ({result.Current.ToString(3)}).", "Güncelleme"); return; }
+        if (MessageBox.Show($"Yeni sürüm hazır: {result.Latest}\nİndirme sayfası açılsın mı?", "Güncelleme bulundu", MessageBoxButton.YesNo, MessageBoxImage.Information) == MessageBoxResult.Yes && result.DownloadUrl is not null) Process.Start(new ProcessStartInfo(result.DownloadUrl) { UseShellExecute = true });
+    }
+
+    private void More_Click(object sender, RoutedEventArgs e) { if (sender is Button b) { b.ContextMenu.PlacementTarget = b; b.ContextMenu.IsOpen = true; } }
+    private async void ImportJson_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog { Filter = "JSON dosyası|*.json" }; if (dialog.ShowDialog() != true) return;
+        try { foreach (var c in await _store.ImportAsync(dialog.FileName)) { c.Id = Guid.NewGuid(); _connections.Add(c); } await SaveAndRefreshAsync(); }
+        catch (Exception ex) { MessageBox.Show("Dosya içe aktarılamadı:\n" + ex.Message, "İçe aktarma", MessageBoxButton.OK, MessageBoxImage.Error); }
+    }
+    private async void ExportJson_Click(object sender, RoutedEventArgs e)
+    {
+        var include = MessageBox.Show("Şifreler DPAPI ile şifrelenmiş biçimde dışa aktarılsın mı?\nHayır seçilirse şifre alanları boş bırakılır.", "Dışa aktarma", MessageBoxButton.YesNoCancel, MessageBoxImage.Question); if (include == MessageBoxResult.Cancel) return;
+        var dialog = new SaveFileDialog { Filter = "JSON dosyası|*.json", FileName = "rdp-baglantilari.json" }; if (dialog.ShowDialog() == true) await _store.ExportAsync(dialog.FileName, _connections, include == MessageBoxResult.Yes);
+    }
+    private async void ImportRdp_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog { Filter = "Uzak Masaüstü dosyası|*.rdp" }; if (dialog.ShowDialog() != true) return;
+        var profile = new RdpFileImporter().Import(dialog.FileName); var editor = new ConnectionEditorWindow(profile, _protector) { Owner = this }; if (editor.ShowDialog() == true) { _connections.Add(profile); await SaveAndRefreshAsync(); }
+    }
+    private void ToggleTheme_Click(object sender, RoutedEventArgs e) { _manualDark = !_manualDark; ThemeService.Apply(Application.Current, _manualDark); RefreshTree(); }
+    private void Exit_Click(object sender, RoutedEventArgs e) => ExitApplication();
+
+    private void ConnectionNode_MouseMove(object sender, System.Windows.Input.MouseEventArgs e) { if (e.LeftButton == MouseButtonState.Pressed && sender is TreeViewItem { Tag: ConnectionProfile p }) DragDrop.DoDragDrop((DependencyObject)sender, p, DragDropEffects.Move); }
+    private async void ConnectionTree_Drop(object sender, System.Windows.DragEventArgs e)
+    {
+        if (!e.Data.GetDataPresent(typeof(ConnectionProfile))) return;
+        var profile = (ConnectionProfile)e.Data.GetData(typeof(ConnectionProfile));
+        var target = (e.OriginalSource as DependencyObject)?.FindAncestor<TreeViewItem>();
+        var group = target?.Tag as string ?? (target?.Parent as TreeViewItem)?.Tag as string;
+        if (!string.IsNullOrWhiteSpace(group)) { profile.Group = group; await SaveAndRefreshAsync(); }
+    }
+    private void Tab_PreviewMouseMove(object sender, System.Windows.Input.MouseEventArgs e) { if (e.LeftButton == MouseButtonState.Pressed && sender is TabItem tab) DragDrop.DoDragDrop(tab, tab, DragDropEffects.Move); }
+    private void SessionTabs_DragOver(object sender, System.Windows.DragEventArgs e) => e.Effects = e.Data.GetDataPresent(typeof(TabItem)) ? DragDropEffects.Move : DragDropEffects.None;
+    private void SessionTabs_Drop(object sender, System.Windows.DragEventArgs e)
+    {
+        if (e.Data.GetData(typeof(TabItem)) is not TabItem source) return;
+        var target = (e.OriginalSource as DependencyObject)?.FindAncestor<TabItem>(); if (target is null || target == source) return;
+        var index = SessionTabs.Items.IndexOf(target); SessionTabs.Items.Remove(source); SessionTabs.Items.Insert(index, source); SessionTabs.SelectedItem = source;
+    }
+    private void SessionTabs_SelectionChanged(object sender, SelectionChangedEventArgs e) { }
+
+    private void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
+    {
+        if (!_allowClose && _settings.MinimizeToTray) { e.Cancel = true; Hide(); _tray.ShowBalloonTip(1500, "RDP Yöneticisi", "Uygulama sistem tepsisinde çalışmaya devam ediyor.", System.Windows.Forms.ToolTipIcon.Info); return; }
+        _sessions.CloseAll(); _tray.Visible = false; _tray.Dispose(); Application.Current.Shutdown();
+    }
+    private void RestoreFromTray() { Show(); WindowState = WindowState.Normal; Activate(); }
+    private void ExitApplication() { _allowClose = true; Close(); }
+}
+
+internal static class VisualTreeExtensions
+{
+    public static T? FindAncestor<T>(this DependencyObject source) where T : DependencyObject
+    {
+        DependencyObject? current = source;
+        while (current is not null) { if (current is T match) return match; current = VisualTreeHelper.GetParent(current); }
+        return null;
+    }
+}
+
+public sealed class GridLengthAnimation : AnimationTimeline
+{
+    public GridLength From { get; set; }
+    public GridLength To { get; set; }
+    public override Type TargetPropertyType => typeof(GridLength);
+    protected override Freezable CreateInstanceCore() => new GridLengthAnimation();
+    public override object GetCurrentValue(object defaultOriginValue, object defaultDestinationValue, AnimationClock animationClock)
+    {
+        var progress = animationClock.CurrentProgress ?? 0; return new GridLength(From.Value + ((To.Value - From.Value) * progress));
+    }
+}

@@ -1,0 +1,131 @@
+using System.Runtime.InteropServices;
+using System.Reflection;
+using System.Windows;
+using System.Windows.Controls;
+using AxMSTSCLib;
+using RdpYoneticisi.Models;
+using RdpYoneticisi.Services;
+
+namespace RdpYoneticisi.UI;
+
+public partial class RdpSessionView : System.Windows.Controls.UserControl, IDisposable
+{
+    private readonly ConnectionProfile _profile;
+    private readonly CredentialProtector _protector;
+    private readonly AxMsRdpClient10NotSafeForScripting _client = new();
+    private bool _initialized;
+    private bool _disposing;
+    public event EventHandler<string>? StateChanged;
+    public ConnectionProfile Profile => _profile;
+
+    public RdpSessionView(ConnectionProfile profile, CredentialProtector protector)
+    {
+        InitializeComponent();
+        _profile = profile;
+        _protector = protector;
+        Loaded += (_, _) => EnsureInitialized();
+        SizeChanged += (_, _) => ResizeDesktop();
+    }
+
+    private void EnsureInitialized()
+    {
+        if (_initialized) return;
+        _client.BeginInit();
+        _client.Dock = System.Windows.Forms.DockStyle.Fill;
+        RdpHost.Child = _client;
+        _client.EndInit();
+        _client.OnConnected += (_, _) => Dispatcher.Invoke(() => SetState("Bağlandı", false));
+        _client.OnDisconnected += (_, e) => Dispatcher.Invoke(() => OnDisconnected(e.discReason));
+        _initialized = true;
+        Connect();
+    }
+
+    public void Connect()
+    {
+        EnsureInitialized();
+        if (_client.Connected != 0) return;
+        SetState("Bağlanıyor", true, $"{_profile.DisplayAddress} sunucusuna güvenli bağlantı kuruluyor…");
+        try
+        {
+            dynamic rdp = _client;
+            rdp.Server = _profile.Server;
+            rdp.UserName = _profile.Username;
+            rdp.Domain = _profile.Domain;
+            rdp.DesktopWidth = _profile.ResolutionMode == ResolutionMode.Fixed ? _profile.DesktopWidth : Math.Max(800, (int)ActualWidth);
+            rdp.DesktopHeight = _profile.ResolutionMode == ResolutionMode.Fixed ? _profile.DesktopHeight : Math.Max(600, (int)ActualHeight);
+            rdp.ColorDepth = _profile.ColorDepth;
+            dynamic advanced = rdp.AdvancedSettings9;
+            advanced.RDPPort = _profile.Port;
+            advanced.EnableCredSspSupport = _profile.Nla;
+            advanced.SmartSizing = _profile.ResolutionMode == ResolutionMode.FitToWindow;
+            advanced.RedirectClipboard = _profile.Clipboard;
+            advanced.RedirectDrives = _profile.Drives;
+            advanced.RedirectPrinters = _profile.Printers;
+            advanced.AudioRedirectionMode = _profile.Audio ? 0u : 2u;
+            advanced.EnableAutoReconnect = _profile.AutoReconnect;
+            if (!string.IsNullOrWhiteSpace(_profile.GatewayHost))
+            {
+                dynamic transport = rdp.TransportSettings4;
+                transport.GatewayHostname = _profile.GatewayHost;
+                transport.GatewayUsageMethod = 1u;
+                transport.GatewayProfileUsageMethod = 1u;
+                transport.GatewayCredsSource = 0u;
+            }
+            dynamic nonScriptable = _client.GetOcx();
+            nonScriptable.ClearTextPassword = _protector.Unprotect(_profile.EncryptedPassword);
+            rdp.Connect();
+        }
+        catch (Exception ex) { SetState("Bağlantı kurulamadı", true, FriendlyMessage(ex), true); }
+    }
+
+    private void ResizeDesktop()
+    {
+        if (!_initialized || _profile.ResolutionMode != ResolutionMode.FitToWindow || ActualWidth < 100 || ActualHeight < 100) return;
+        try { dynamic rdp = _client; rdp.UpdateSessionDisplaySettings((uint)ActualWidth, (uint)ActualHeight, (uint)ActualWidth, (uint)ActualHeight, 0u, 100u, 100u); } catch { }
+    }
+
+    private void OnDisconnected(int reason)
+    {
+        if (_disposing) return;
+        int extended = 0;
+        try { dynamic rdp = _client; extended = (int)rdp.ExtendedDisconnectReason; } catch { }
+        SetState("Bağlantı koptu", true, DisconnectReasonTranslator.Translate(reason, extended), true);
+    }
+
+    private static string FriendlyMessage(Exception ex)
+    {
+        var root = ex.GetBaseException();
+        return root is COMException ? "RDP bileşeni bağlantıyı başlatamadı. Adres, kullanıcı bilgileri ve Windows Uzak Masaüstü bileşenini kontrol edin.\n\n" + root.Message : root.Message;
+    }
+
+    private void SetState(string state, bool overlay, string? message = null, bool reconnect = false)
+    {
+        StatusTitle.Text = state;
+        StatusMessage.Text = message ?? "";
+        StatusOverlay.Visibility = overlay ? Visibility.Visible : Visibility.Collapsed;
+        ReconnectButton.Visibility = reconnect ? Visibility.Visible : Visibility.Collapsed;
+        StateChanged?.Invoke(this, state);
+    }
+
+    private void Reconnect_Click(object sender, RoutedEventArgs e) => Connect();
+
+    public void ToggleFullScreen()
+    {
+        if (!_initialized) return;
+        try { dynamic rdp = _client; rdp.FullScreen = !rdp.FullScreen; } catch { }
+    }
+
+    public void Disconnect()
+    {
+        if (!_initialized) return;
+        try { if (_client.Connected != 0) _client.Disconnect(); } catch { }
+    }
+
+    public void Dispose()
+    {
+        _disposing = true;
+        Disconnect();
+        RdpHost.Child = null;
+        _client.Dispose();
+    }
+}
