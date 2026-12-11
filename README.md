@@ -10,7 +10,7 @@ Windows 10/11 için modern, çok sekmeli ve uygulama içine gömülü Uzak Masa�
 - Pano, sürücü, yazıcı ve ses yönlendirme seçenekleri
 - Ping durumu, Türkçe kopma mesajları ve yeniden bağlanma
 - JSON ve `.rdp` içe aktarma; şifreli veya şifresiz JSON dışa aktarma
-- Windows temasını izleyen açık/koyu görünüm, Ctrl+B panel, F11 tam ekran, sistem tepsisi
+- Varsayılan açık tema, kaydedilen açık/koyu tema tercihi, Ctrl+B panel, F11 tam ekran, sistem tepsisi
 - GitHub Releases tabanlı “Güncellemeleri kontrol et” düğmesi
 
 ## Proje yapısı
@@ -74,7 +74,7 @@ dotnet run --project .\src\RdpYoneticisi\RdpYoneticisi.csproj
 & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" .\installer\RdpYoneticisi.iss
 ```
 
-Çıktı: `artifacts\installer\RdpYoneticisi-Setup-1.0.0.exe`. Başlat menüsü, isteğe bağlı masaüstü kısayolu ve kaldırıcı içerir.
+Çıktı: `artifacts\installer\RdpYoneticisi-Setup-1.0.1.exe`. Başlat menüsü, isteğe bağlı masaüstü kısayolu ve kaldırıcı içerir.
 
 ## Sürüm yayınlama
 

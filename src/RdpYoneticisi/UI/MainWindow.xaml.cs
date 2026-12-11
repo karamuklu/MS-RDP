@@ -23,12 +23,14 @@ public partial class MainWindow : Window
     private readonly AppSettings _settings;
     private readonly System.Windows.Forms.NotifyIcon _tray;
     private bool _allowClose;
-    private bool _manualDark = ThemeService.IsSystemDark();
+    private bool _manualDark;
 
     public MainWindow()
     {
         InitializeComponent();
         _settings = _settingsStore.Load();
+        _manualDark = _settings.Theme == "Dark";
+        ThemeService.Apply(Application.Current, _manualDark);
         SidebarColumn.Width = new GridLength(_settings.SidebarVisible ? _settings.SidebarWidth : 0);
         Sidebar.Visibility = _settings.SidebarVisible ? Visibility.Visible : Visibility.Collapsed;
         _tray = new System.Windows.Forms.NotifyIcon { Text = "RDP Yöneticisi", Visible = true, Icon = System.Drawing.SystemIcons.Application };
@@ -182,7 +184,14 @@ public partial class MainWindow : Window
         var dialog = new OpenFileDialog { Filter = "Uzak Masaüstü dosyası|*.rdp" }; if (dialog.ShowDialog() != true) return;
         var profile = new RdpFileImporter().Import(dialog.FileName); var editor = new ConnectionEditorWindow(profile, _protector) { Owner = this }; if (editor.ShowDialog() == true) { _connections.Add(profile); await SaveAndRefreshAsync(); }
     }
-    private void ToggleTheme_Click(object sender, RoutedEventArgs e) { _manualDark = !_manualDark; ThemeService.Apply(Application.Current, _manualDark); RefreshTree(); }
+    private void ToggleTheme_Click(object sender, RoutedEventArgs e)
+    {
+        _manualDark = !_manualDark;
+        _settings.Theme = _manualDark ? "Dark" : "Light";
+        ThemeService.Apply(Application.Current, _manualDark);
+        _settingsStore.Save(_settings);
+        RefreshTree();
+    }
     private void Exit_Click(object sender, RoutedEventArgs e) => ExitApplication();
 
     private void ConnectionNode_MouseMove(object sender, System.Windows.Input.MouseEventArgs e) { if (e.LeftButton == MouseButtonState.Pressed && sender is TreeViewItem { Tag: ConnectionProfile p }) DragDrop.DoDragDrop((DependencyObject)sender, p, DragDropEffects.Move); }
