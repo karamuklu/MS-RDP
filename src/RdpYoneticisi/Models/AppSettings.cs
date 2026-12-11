@@ -6,5 +6,4 @@ public sealed class AppSettings
     public double SidebarWidth { get; set; } = 310;
     public bool MinimizeToTray { get; set; } = true;
     public string Theme { get; set; } = "Light";
-    public string GitHubRepository { get; set; } = "karamuklu/MS-RDP";
 }

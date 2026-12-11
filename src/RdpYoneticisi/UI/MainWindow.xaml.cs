@@ -160,11 +160,30 @@ public partial class MainWindow : Window
     private async void CheckUpdates_Click(object sender, RoutedEventArgs e)
     {
         StatusText.Text = "Güncellemeler kontrol ediliyor…";
-        var result = await _updates.CheckAsync(_settings.GitHubRepository);
+        var result = await _updates.CheckAsync();
         StatusText.Text = "Hazır";
         if (result.Error is not null) { MessageBox.Show("Güncelleme denetlenemedi:\n" + result.Error, "Güncelleme", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
         if (!result.Available) { MessageBox.Show($"En güncel sürümü kullanıyorsunuz ({result.Current.ToString(3)}).", "Güncelleme"); return; }
-        if (MessageBox.Show($"Yeni sürüm hazır: {result.Latest}\nİndirme sayfası açılsın mı?", "Güncelleme bulundu", MessageBoxButton.YesNo, MessageBoxImage.Information) == MessageBoxResult.Yes && result.DownloadUrl is not null) Process.Start(new ProcessStartInfo(result.DownloadUrl) { UseShellExecute = true });
+        if (MessageBox.Show($"Yeni sürüm {result.Latest} indirilsin ve kurulsun mu? Açık RDP bağlantıları kesilecek.", "Güncelleme bulundu", MessageBoxButton.YesNo, MessageBoxImage.Information) != MessageBoxResult.Yes) return;
+        var button = (Button)sender;
+        button.IsEnabled = false;
+        try
+        {
+            StatusText.Text = "Güncelleme indiriliyor…";
+            var installer = await _updates.DownloadInstallerAsync(result);
+            using var process = Process.Start(new ProcessStartInfo(installer, "/SP- /NORESTART") { UseShellExecute = true });
+            if (process is null) throw new InvalidOperationException("Kurulum başlatılamadı.");
+            ExitApplication();
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(ex.Message, "Güncelleme kurulamadı", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+        finally
+        {
+            button.IsEnabled = true;
+            StatusText.Text = "Hazır";
+        }
     }
 
     private void More_Click(object sender, RoutedEventArgs e) { if (sender is Button b) { b.ContextMenu.PlacementTarget = b; b.ContextMenu.IsOpen = true; } }
