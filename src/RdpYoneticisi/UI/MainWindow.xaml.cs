@@ -179,7 +179,14 @@ public partial class MainWindow : Window
     private async void ImportRdp_Click(object sender, RoutedEventArgs e)
     {
         var dialog = new OpenFileDialog { Filter = "Uzak Masaüstü dosyası|*.rdp" }; if (dialog.ShowDialog() != true) return;
-        var profile = new RdpFileImporter().Import(dialog.FileName); var editor = new ConnectionEditorWindow(profile, _protector) { Owner = this }; if (editor.ShowDialog() == true) { _connections.Add(profile); await SaveAndRefreshAsync(); }
+        var (profile, notice) = new RdpFileImporter().Import(dialog.FileName, _protector);
+        var editor = new ConnectionEditorWindow(profile, _protector) { Owner = this };
+        if (notice is not null) MessageBox.Show(this, notice, ".rdp içe aktarma", MessageBoxButton.OK, MessageBoxImage.Information);
+        if (editor.ShowDialog() == true)
+        {
+            _connections.Add(profile);
+            await SaveAndRefreshAsync();
+        }
     }
     private void ToggleTheme_Click(object sender, RoutedEventArgs e)
     {
