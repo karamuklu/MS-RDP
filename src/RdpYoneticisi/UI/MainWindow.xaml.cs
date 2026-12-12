@@ -31,6 +31,7 @@ public partial class MainWindow : Window
         _settings = _settingsStore.Load();
         _manualDark = _settings.Theme == "Dark";
         ThemeService.Apply(Application.Current, _manualDark);
+        _settings.SidebarWidth = _settings.SidebarWidth >= 140 ? Math.Min(520, _settings.SidebarWidth) : 310;
         SidebarColumn.Width = new GridLength(_settings.SidebarVisible ? _settings.SidebarWidth : 0);
         Sidebar.Visibility = _settings.SidebarVisible ? Visibility.Visible : Visibility.Collapsed;
         _tray = new System.Windows.Forms.NotifyIcon { Text = "RDP Yöneticisi", Visible = true, Icon = System.Drawing.SystemIcons.Application };
@@ -138,12 +139,12 @@ public partial class MainWindow : Window
     private void ToggleSidebar_Click(object sender, RoutedEventArgs e) => ToggleSidebar();
     private void ToggleSidebar()
     {
-        var show = SidebarColumn.Width.Value < 5;
-        if (show) Sidebar.Visibility = Visibility.Visible;
-        var animation = new GridLengthAnimation { From = SidebarColumn.Width, To = new GridLength(show ? _settings.SidebarWidth : 0), Duration = TimeSpan.FromMilliseconds(180) };
-        animation.Completed += (_, _) => { if (!show) Sidebar.Visibility = Visibility.Collapsed; };
-        SidebarColumn.BeginAnimation(ColumnDefinition.WidthProperty, animation);
-        _settings.SidebarVisible = show; _settingsStore.Save(_settings);
+        var show = !_settings.SidebarVisible;
+        SidebarColumn.Width = new GridLength(show ? _settings.SidebarWidth : 0);
+        Sidebar.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        Sidebar.BeginAnimation(OpacityProperty, show ? new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(150)) { FillBehavior = FillBehavior.Stop } : null);
+        _settings.SidebarVisible = show;
+        _settingsStore.Save(_settings);
     }
 
     private void GridSplitter_DragCompleted(object sender, System.Windows.Controls.Primitives.DragCompletedEventArgs e)
@@ -157,33 +158,10 @@ public partial class MainWindow : Window
         if (e.Key == Key.F11 && SessionTabs.SelectedItem is TabItem { Content: RdpSessionView view }) { view.ToggleFullScreen(); e.Handled = true; }
     }
 
-    private async void CheckUpdates_Click(object sender, RoutedEventArgs e)
+    private void CheckUpdates_Click(object sender, RoutedEventArgs e)
     {
-        StatusText.Text = "Güncellemeler kontrol ediliyor…";
-        var result = await _updates.CheckAsync();
-        StatusText.Text = "Hazır";
-        if (result.Error is not null) { MessageBox.Show("Güncelleme denetlenemedi:\n" + result.Error, "Güncelleme", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
-        if (!result.Available) { MessageBox.Show($"En güncel sürümü kullanıyorsunuz ({result.Current.ToString(3)}).", "Güncelleme"); return; }
-        if (MessageBox.Show($"Yeni sürüm {result.Latest} indirilsin ve kurulsun mu? Açık RDP bağlantıları kesilecek.", "Güncelleme bulundu", MessageBoxButton.YesNo, MessageBoxImage.Information) != MessageBoxResult.Yes) return;
-        var button = (Button)sender;
-        button.IsEnabled = false;
-        try
-        {
-            StatusText.Text = "Güncelleme indiriliyor…";
-            var installer = await _updates.DownloadInstallerAsync(result);
-            using var process = Process.Start(new ProcessStartInfo(installer, "/SP- /NORESTART") { UseShellExecute = true });
-            if (process is null) throw new InvalidOperationException("Kurulum başlatılamadı.");
-            ExitApplication();
-        }
-        catch (Exception ex)
-        {
-            MessageBox.Show(ex.Message, "Güncelleme kurulamadı", MessageBoxButton.OK, MessageBoxImage.Error);
-        }
-        finally
-        {
-            button.IsEnabled = true;
-            StatusText.Text = "Hazır";
-        }
+        var dialog = new UpdateWindow(_updates) { Owner = this };
+        if (dialog.ShowDialog() == true) ExitApplication();
     }
 
     private void More_Click(object sender, RoutedEventArgs e) { if (sender is Button b) { b.ContextMenu.PlacementTarget = b; b.ContextMenu.IsOpen = true; } }
@@ -248,17 +226,5 @@ internal static class VisualTreeExtensions
         DependencyObject? current = source;
         while (current is not null) { if (current is T match) return match; current = VisualTreeHelper.GetParent(current); }
         return null;
-    }
-}
-
-public sealed class GridLengthAnimation : AnimationTimeline
-{
-    public GridLength From { get; set; }
-    public GridLength To { get; set; }
-    public override Type TargetPropertyType => typeof(GridLength);
-    protected override Freezable CreateInstanceCore() => new GridLengthAnimation();
-    public override object GetCurrentValue(object defaultOriginValue, object defaultDestinationValue, AnimationClock animationClock)
-    {
-        var progress = animationClock.CurrentProgress ?? 0; return new GridLength(From.Value + ((To.Value - From.Value) * progress));
     }
 }

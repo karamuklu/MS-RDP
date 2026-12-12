@@ -5,7 +5,7 @@
         <Button x:Name="HamburgerButton" Content="☰" FontSize="19" Width="42" ToolTip="Bağlantı panelini göster/gizle (Ctrl+B)" Click="ToggleSidebar_Click"/>
         <TextBlock Text="RDP Yöneticisi" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" Margin="8,0"/>
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right">
-          <Button Content="↻ Güncellemeleri kontrol et" Click="CheckUpdates_Click"/>
+          <Button Content="↻  Güncellemeleri kontrol et" Style="{StaticResource UpdateButton}" Click="CheckUpdates_Click"/>
           <Button Content="⋯" FontSize="18" Width="42" Click="More_Click" ContextMenuService.Placement="Bottom">
             <Button.ContextMenu><ContextMenu>
               <MenuItem Header="JSON içe aktar" Click="ImportJson_Click"/><MenuItem Header="JSON dışa aktar" Click="ExportJson_Click"/><MenuItem Header=".rdp dosyası içe aktar" Click="ImportRdp_Click"/>
