@@ -21,5 +21,7 @@ public static class ThemeService
         app.Resources["TextBrush"] = new SolidColorBrush((Color)ColorConverter.ConvertFromString(useDark ? "#F5F7FB" : "#171A21"));
         app.Resources["MutedBrush"] = new SolidColorBrush((Color)ColorConverter.ConvertFromString(useDark ? "#AAB2C2" : "#5F6878"));
         app.Resources["BorderBrush"] = new SolidColorBrush((Color)ColorConverter.ConvertFromString(useDark ? "#343946" : "#D4DAE5"));
+        app.Resources["SelectedCardBrush"] = new SolidColorBrush((Color)ColorConverter.ConvertFromString(useDark ? "#233857" : "#E7EFFF"));
+        app.Resources["SelectedCardBorderBrush"] = new SolidColorBrush((Color)ColorConverter.ConvertFromString(useDark ? "#6794E2" : "#6C93DC"));
     }
 }

@@ -34,6 +34,7 @@ public partial class MainWindow : Window
         ThemeService.Apply(Application.Current, _manualDark);
         _settings.SidebarWidth = double.IsFinite(_settings.SidebarWidth) ? Math.Clamp(_settings.SidebarWidth, 200, 520) : 310;
         SetSidebarVisibility(_settings.SidebarVisible);
+        SetToolbarVisibility(_settings.ToolbarVisible);
         _tray = new System.Windows.Forms.NotifyIcon { Text = "RDP Yöneticisi", Visible = true, Icon = System.Drawing.SystemIcons.Application };
         _tray.DoubleClick += (_, _) => Dispatcher.Invoke(RestoreFromTray);
         var menu = new System.Windows.Forms.ContextMenuStrip();
@@ -67,9 +68,7 @@ public partial class MainWindow : Window
         DockPanel.SetDock(dot, Dock.Left);
         panel.Children.Add(dot);
         panel.Children.Add(text);
-        var card = new Border { Child = panel, CornerRadius = new CornerRadius(7), Padding = new Thickness(9, 6, 9, 6) };
-        card.SetResourceReference(Border.BackgroundProperty, "WindowBrush");
-        var node = new TreeViewItem { Header = card, Tag = profile, ToolTip = string.IsNullOrWhiteSpace(profile.Notes) ? profile.DisplayAddress : profile.Notes, Padding = new Thickness(2) };
+        var node = new TreeViewItem { Header = panel, Tag = profile, ToolTip = string.IsNullOrWhiteSpace(profile.Notes) ? profile.DisplayAddress : profile.Notes, Style = (Style)FindResource("ConnectionCard") };
         node.PreviewMouseMove += ConnectionNode_MouseMove;
         var menu = new ContextMenu();
         menu.Items.Add(Menu("Bağlan", (_, _) => OpenSession(profile)));
@@ -172,6 +171,23 @@ public partial class MainWindow : Window
     private void SearchBox_TextChanged(object sender, TextChangedEventArgs e) => RefreshTree();
 
     private void ToggleSidebar_Click(object sender, RoutedEventArgs e) => ToggleSidebar();
+    private void ToggleToolbar_Click(object sender, RoutedEventArgs e) => ToggleToolbar();
+
+    private void ToggleToolbar()
+    {
+        _settings.ToolbarVisible = !_settings.ToolbarVisible;
+        SetToolbarVisibility(_settings.ToolbarVisible);
+        _settingsStore.Save(_settings);
+    }
+
+    private void SetToolbarVisibility(bool show)
+    {
+        ToolbarContent.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        ToolbarToggle.Content = show ? "⌃" : "⌄  Menüyü göster";
+        var label = show ? "Üst menüyü gizle" : "Üst menüyü göster";
+        ToolbarToggle.ToolTip = $"{label} (Ctrl+Shift+B)";
+        AutomationProperties.SetName(ToolbarToggle, label);
+    }
     private void ToggleSidebar()
     {
         var show = !_settings.SidebarVisible;
@@ -207,7 +223,8 @@ public partial class MainWindow : Window
 
     private void Window_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
-        if (e.Key == Key.B && Keyboard.Modifiers.HasFlag(ModifierKeys.Control)) { ToggleSidebar(); e.Handled = true; }
+        if (e.Key == Key.B && Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift)) { ToggleToolbar(); e.Handled = true; }
+        if (e.Key == Key.B && Keyboard.Modifiers == ModifierKeys.Control) { ToggleSidebar(); e.Handled = true; }
         if (e.Key == Key.F11 && SessionTabs.SelectedItem is TabItem { Content: RdpSessionView view }) { view.ToggleFullScreen(); e.Handled = true; }
     }
 
