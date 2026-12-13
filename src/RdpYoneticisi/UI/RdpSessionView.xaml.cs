@@ -14,6 +14,7 @@ public partial class RdpSessionView : System.Windows.Controls.UserControl, IDisp
     private readonly AxMsRdpClient10NotSafeForScripting _client = new();
     private bool _initialized;
     private bool _disposing;
+    private bool _reconnectPending;
     public event EventHandler<string>? StateChanged;
     public ConnectionProfile Profile => _profile;
 
@@ -22,7 +23,11 @@ public partial class RdpSessionView : System.Windows.Controls.UserControl, IDisp
         InitializeComponent();
         _profile = profile;
         _protector = protector;
-        Loaded += (_, _) => { if (!_initialized && !_disposing) Connect(); };
+        Loaded += (_, _) =>
+        {
+            if (!_initialized && !_disposing)
+                Dispatcher.BeginInvoke(new Action(() => { if (!_initialized && !_disposing) Connect(); }));
+        };
         SizeChanged += (_, _) => ResizeDesktop();
     }
 
@@ -38,7 +43,7 @@ public partial class RdpSessionView : System.Windows.Controls.UserControl, IDisp
         _initialized = true;
     }
 
-    public void Connect()
+    public void Connect(bool savedOnly = false)
     {
         if (_disposing) return;
         var stage = "ActiveX bileşenini hazırlama";
@@ -76,7 +81,19 @@ public partial class RdpSessionView : System.Windows.Controls.UserControl, IDisp
                 transport.GatewayCredsSource = 0u;
             }
             stage = "Kayıtlı kimlik bilgilerini hazırlama";
-            ((IMsTscNonScriptable)ocx).ClearTextPassword = _protector.Unprotect(_profile.EncryptedPassword);
+            var password = _protector.Unprotect(_profile.EncryptedPassword);
+            if (savedOnly)
+            {
+                if (string.IsNullOrWhiteSpace(_profile.Username) || string.IsNullOrEmpty(password))
+                {
+                    SetState("Kayıtlı bilgiler eksik", true, "Bağlantıyı düzenleyip kullanıcı adını ve parolayı kaydet.", true);
+                    return;
+                }
+                var credentials = (IMsRdpClientNonScriptable5)ocx;
+                credentials.PromptForCredentials = false;
+                credentials.AllowPromptingForCredentials = false;
+            }
+            ((IMsTscNonScriptable)ocx).ClearTextPassword = password;
             stage = "RDP bağlantısını başlatma";
             rdp.Connect();
         }
@@ -96,6 +113,16 @@ public partial class RdpSessionView : System.Windows.Controls.UserControl, IDisp
     private void OnDisconnected(int reason)
     {
         if (_disposing) return;
+        if (_reconnectPending)
+        {
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (_disposing || !_reconnectPending) return;
+                _reconnectPending = false;
+                Connect(savedOnly: true);
+            }));
+            return;
+        }
         int extended = 0;
         try { extended = (int)((IMsRdpClient10)_client.GetOcx()).ExtendedDisconnectReason; } catch { }
         var message = DisconnectReasonTranslator.Translate(reason, extended);
@@ -112,7 +139,36 @@ public partial class RdpSessionView : System.Windows.Controls.UserControl, IDisp
         StateChanged?.Invoke(this, state);
     }
 
-    private void Reconnect_Click(object sender, RoutedEventArgs e) => Connect();
+    private void Reconnect_Click(object sender, RoutedEventArgs e) => ReconnectWithSavedCredentials();
+
+    public void ReconnectWithSavedCredentials()
+    {
+        if (_disposing || _reconnectPending) return;
+        try
+        {
+            if (string.IsNullOrWhiteSpace(_profile.Username) || string.IsNullOrEmpty(_protector.Unprotect(_profile.EncryptedPassword)))
+            {
+                var connected = _initialized && _client.Connected != 0;
+                if (connected)
+                    MessageBox.Show("Yeniden bağlanmak için bağlantıda kullanıcı adını ve parolayı kaydet.", "Kayıtlı bilgiler eksik");
+                else
+                    SetState("Kayıtlı bilgiler eksik", true, "Bağlantıyı düzenleyip kullanıcı adını ve parolayı kaydet.", true);
+                return;
+            }
+            if (!_initialized || _client.Connected == 0)
+            {
+                Connect(savedOnly: true);
+                return;
+            }
+            _reconnectPending = true;
+            _client.Disconnect();
+        }
+        catch (Exception ex)
+        {
+            _reconnectPending = false;
+            MessageBox.Show(ex.GetBaseException().Message, "Yeniden bağlanılamadı");
+        }
+    }
 
     public void ToggleFullScreen()
     {

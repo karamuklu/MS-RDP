@@ -2,6 +2,7 @@ using Microsoft.Win32;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -98,10 +99,37 @@ public partial class MainWindow : Window
         var view = _sessions.GetOrCreate(profile, _protector);
         var dot = new System.Windows.Shapes.Ellipse { Width = 8, Height = 8, Fill = Brushes.Goldenrod, Margin = new Thickness(0, 0, 7, 0) };
         var label = new TextBlock { Text = profile.Name, VerticalAlignment = VerticalAlignment.Center };
-        var close = new Button { Content = "×", Width = 25, Height = 24, Padding = new Thickness(0), Margin = new Thickness(8, 0, 0, 0), Background = Brushes.Transparent };
-        var header = new StackPanel { Orientation = Orientation.Horizontal }; header.Children.Add(dot); header.Children.Add(label); header.Children.Add(close);
+        var close = new Button { Content = "×", Width = 24, Height = 22, Padding = new Thickness(0), Margin = new Thickness(7, 0, 0, 0), ToolTip = "Oturumu kapat" };
+        AutomationProperties.SetName(close, $"{profile.Name} oturumunu kapat");
+        var refresh = new Button { Content = "↻", Width = 24, Height = 22, Padding = new Thickness(0), Margin = new Thickness(7, 0, 0, 0), ToolTip = "Kayıtlı bilgilerle yeniden bağlan" };
+        AutomationProperties.SetName(refresh, $"{profile.Name} oturumuna yeniden bağlan");
+        var grip = new StackPanel { Orientation = Orientation.Horizontal, Background = Brushes.Transparent };
+        grip.Children.Add(dot);
+        grip.Children.Add(label);
+        var header = new StackPanel { Orientation = Orientation.Horizontal };
+        header.Children.Add(grip);
+        header.Children.Add(refresh);
+        header.Children.Add(close);
         var tab = new TabItem { Header = header, Content = view, Tag = profile, AllowDrop = true };
-        tab.PreviewMouseMove += Tab_PreviewMouseMove;
+        refresh.Click += (_, e) =>
+        {
+            e.Handled = true;
+            SessionTabs.SelectedItem = tab;
+            view.ReconnectWithSavedCredentials();
+        };
+        Point? dragStart = null;
+        grip.PreviewMouseLeftButtonDown += (_, e) => dragStart = e.GetPosition(SessionTabs);
+        grip.PreviewMouseLeftButtonUp += (_, _) => dragStart = null;
+        grip.MouseLeave += (_, _) => dragStart = null;
+        grip.PreviewMouseMove += (_, e) =>
+        {
+            if (e.LeftButton != MouseButtonState.Pressed || dragStart is not Point start) return;
+            var position = e.GetPosition(SessionTabs);
+            if (Math.Abs(position.X - start.X) < SystemParameters.MinimumHorizontalDragDistance &&
+                Math.Abs(position.Y - start.Y) < SystemParameters.MinimumVerticalDragDistance) return;
+            dragStart = null;
+            DragDrop.DoDragDrop(grip, tab, DragDropEffects.Move);
+        };
         close.Click += (_, e) => { e.Handled = true; CloseTab(tab); };
         view.StateChanged += (_, state) => { dot.Fill = state == "Bağlandı" ? Brushes.LimeGreen : state == "Bağlanıyor" ? Brushes.Goldenrod : Brushes.IndianRed; StatusText.Text = $"{profile.Name}: {state}"; };
         SessionTabs.Items.Add(tab); SessionTabs.SelectedItem = tab; EmptyState.Visibility = Visibility.Collapsed;
@@ -109,9 +137,11 @@ public partial class MainWindow : Window
 
     private void CloseTab(TabItem tab)
     {
-        if (tab.Tag is ConnectionProfile p) _sessions.Remove(p.Id);
+        if (!SessionTabs.Items.Contains(tab)) return;
         SessionTabs.Items.Remove(tab);
+        if (tab.Tag is ConnectionProfile p) _sessions.Remove(p.Id);
         EmptyState.Visibility = SessionTabs.Items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (SessionTabs.Items.Count == 0) StatusText.Text = "Hazır";
     }
 
     private async void NewConnection_Click(object sender, RoutedEventArgs e)
@@ -164,7 +194,6 @@ public partial class MainWindow : Window
         if (dialog.ShowDialog() == true) ExitApplication();
     }
 
-    private void More_Click(object sender, RoutedEventArgs e) { if (sender is Button b) { b.ContextMenu.PlacementTarget = b; b.ContextMenu.IsOpen = true; } }
     private async void ImportJson_Click(object sender, RoutedEventArgs e)
     {
         var dialog = new OpenFileDialog { Filter = "JSON dosyası|*.json" }; if (dialog.ShowDialog() != true) return;
@@ -207,7 +236,6 @@ public partial class MainWindow : Window
         var group = target?.Tag as string ?? (target?.Parent as TreeViewItem)?.Tag as string;
         if (!string.IsNullOrWhiteSpace(group)) { profile.Group = group; await SaveAndRefreshAsync(); }
     }
-    private void Tab_PreviewMouseMove(object sender, System.Windows.Input.MouseEventArgs e) { if (e.LeftButton == MouseButtonState.Pressed && sender is TabItem tab) DragDrop.DoDragDrop(tab, tab, DragDropEffects.Move); }
     private void SessionTabs_DragOver(object sender, System.Windows.DragEventArgs e) => e.Effects = e.Data.GetDataPresent(typeof(TabItem)) ? DragDropEffects.Move : DragDropEffects.None;
     private void SessionTabs_Drop(object sender, System.Windows.DragEventArgs e)
     {

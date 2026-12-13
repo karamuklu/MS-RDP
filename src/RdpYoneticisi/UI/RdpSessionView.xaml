@@ -6,7 +6,7 @@
       <StackPanel HorizontalAlignment="Stretch" VerticalAlignment="Center">
         <TextBlock x:Name="StatusTitle" Text="Bağlanıyor…" Foreground="White" FontSize="24" FontWeight="SemiBold" TextAlignment="Center"/>
         <TextBox x:Name="StatusMessage" Margin="0,12" TextWrapping="Wrap" IsReadOnly="True" AutomationProperties.Name="Bağlantı ayrıntısı"/>
-        <Button x:Name="ReconnectButton" Content="Yeniden bağlan" Click="Reconnect_Click" Background="#5B8CFF" Foreground="White" Visibility="Collapsed" HorizontalAlignment="Center"/>
+        <Button x:Name="ReconnectButton" Content="Yeniden bağlan" Click="Reconnect_Click" Style="{StaticResource PrimaryButton}" Visibility="Collapsed" HorizontalAlignment="Center"/>
       </StackPanel>
     </Border>
   </Grid>
