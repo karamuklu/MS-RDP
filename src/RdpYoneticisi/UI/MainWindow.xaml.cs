@@ -32,9 +32,8 @@ public partial class MainWindow : Window
         _settings = _settingsStore.Load();
         _manualDark = _settings.Theme == "Dark";
         ThemeService.Apply(Application.Current, _manualDark);
-        _settings.SidebarWidth = _settings.SidebarWidth >= 140 ? Math.Min(520, _settings.SidebarWidth) : 310;
-        SidebarColumn.Width = new GridLength(_settings.SidebarVisible ? _settings.SidebarWidth : 0);
-        Sidebar.Visibility = _settings.SidebarVisible ? Visibility.Visible : Visibility.Collapsed;
+        _settings.SidebarWidth = double.IsFinite(_settings.SidebarWidth) ? Math.Clamp(_settings.SidebarWidth, 200, 520) : 310;
+        SetSidebarVisibility(_settings.SidebarVisible);
         _tray = new System.Windows.Forms.NotifyIcon { Text = "RDP Yöneticisi", Visible = true, Icon = System.Drawing.SystemIcons.Application };
         _tray.DoubleClick += (_, _) => Dispatcher.Invoke(RestoreFromTray);
         var menu = new System.Windows.Forms.ContextMenuStrip();
@@ -51,7 +50,8 @@ public partial class MainWindow : Window
         var items = _connections.Where(c => string.IsNullOrEmpty(filter) || c.Name.Contains(filter, StringComparison.CurrentCultureIgnoreCase) || c.Server.Contains(filter, StringComparison.OrdinalIgnoreCase));
         foreach (var group in items.GroupBy(c => string.IsNullOrWhiteSpace(c.Group) ? "Genel" : c.Group).OrderBy(g => g.Key))
         {
-            var root = new TreeViewItem { Header = $"▾  {group.Key}", Tag = group.Key, IsExpanded = true, Padding = new Thickness(4) };
+            var heading = new TextBlock { Text = $"{group.Key}  ·  {group.Count()}", FontWeight = FontWeights.SemiBold };
+            var root = new TreeViewItem { Header = heading, Tag = group.Key, IsExpanded = true, Padding = new Thickness(6, 5, 4, 5) };
             foreach (var profile in group.OrderBy(c => c.Name)) root.Items.Add(CreateConnectionNode(profile));
             ConnectionTree.Items.Add(root);
         }
@@ -60,11 +60,16 @@ public partial class MainWindow : Window
     private TreeViewItem CreateConnectionNode(ConnectionProfile profile)
     {
         var dot = new System.Windows.Shapes.Ellipse { Width = 9, Height = 9, Fill = profile.IsOnline switch { true => Brushes.LimeGreen, false => Brushes.IndianRed, _ => Brushes.Gray }, Margin = new Thickness(0, 0, 9, 0) };
-        var title = new TextBlock { Text = profile.Name, FontWeight = FontWeights.SemiBold };
+        var title = new TextBlock { Text = profile.Name, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
         var address = new TextBlock { Text = profile.DisplayAddress, FontSize = 11, Foreground = (Brush)FindResource("MutedBrush") };
         var text = new StackPanel(); text.Children.Add(title); text.Children.Add(address);
-        var panel = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(2, 4, 2, 4) }; panel.Children.Add(dot); panel.Children.Add(text);
-        var node = new TreeViewItem { Header = panel, Tag = profile, ToolTip = profile.Notes, Padding = new Thickness(2) };
+        var panel = new DockPanel();
+        DockPanel.SetDock(dot, Dock.Left);
+        panel.Children.Add(dot);
+        panel.Children.Add(text);
+        var card = new Border { Child = panel, CornerRadius = new CornerRadius(7), Padding = new Thickness(9, 6, 9, 6) };
+        card.SetResourceReference(Border.BackgroundProperty, "WindowBrush");
+        var node = new TreeViewItem { Header = card, Tag = profile, ToolTip = string.IsNullOrWhiteSpace(profile.Notes) ? profile.DisplayAddress : profile.Notes, Padding = new Thickness(2) };
         node.PreviewMouseMove += ConnectionNode_MouseMove;
         var menu = new ContextMenu();
         menu.Items.Add(Menu("Bağlan", (_, _) => OpenSession(profile)));
@@ -170,16 +175,34 @@ public partial class MainWindow : Window
     private void ToggleSidebar()
     {
         var show = !_settings.SidebarVisible;
-        SidebarColumn.Width = new GridLength(show ? _settings.SidebarWidth : 0);
-        Sidebar.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        SetSidebarVisibility(show);
         Sidebar.BeginAnimation(OpacityProperty, show ? new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(150)) { FillBehavior = FillBehavior.Stop } : null);
         _settings.SidebarVisible = show;
         _settingsStore.Save(_settings);
     }
 
+    private void SetSidebarVisibility(bool show)
+    {
+        SidebarColumn.MinWidth = show ? 200 : 0;
+        SidebarColumn.Width = new GridLength(show ? _settings.SidebarWidth : 0);
+        Sidebar.Visibility = SidebarSplitter.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     private void GridSplitter_DragCompleted(object sender, System.Windows.Controls.Primitives.DragCompletedEventArgs e)
     {
-        if (SidebarColumn.Width.Value > 100) { _settings.SidebarWidth = SidebarColumn.Width.Value; _settingsStore.Save(_settings); }
+        if (!e.Canceled) SaveSidebarWidth();
+    }
+
+    private void SidebarSplitter_KeyUp(object sender, KeyEventArgs e)
+    {
+        if (e.Key is Key.Left or Key.Right) SaveSidebarWidth();
+    }
+
+    private void SaveSidebarWidth()
+    {
+        if (!_settings.SidebarVisible) return;
+        _settings.SidebarWidth = Math.Clamp(SidebarColumn.Width.Value, 200, 520);
+        _settingsStore.Save(_settings);
     }
 
     private void Window_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
