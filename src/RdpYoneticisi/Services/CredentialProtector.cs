@@ -11,6 +11,6 @@ public sealed class CredentialProtector
     {
         if (string.IsNullOrWhiteSpace(cipherText)) return "";
         try { return Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(cipherText), Entropy, DataProtectionScope.CurrentUser)); }
-        catch (CryptographicException) { return ""; }
+        catch (Exception ex) when (ex is CryptographicException or FormatException) { return ""; }
     }
 }

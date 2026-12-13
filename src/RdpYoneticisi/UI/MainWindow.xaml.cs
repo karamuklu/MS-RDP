@@ -236,14 +236,74 @@ public partial class MainWindow : Window
 
     private async void ImportJson_Click(object sender, RoutedEventArgs e)
     {
-        var dialog = new OpenFileDialog { Filter = "JSON dosyası|*.json" }; if (dialog.ShowDialog() != true) return;
-        try { foreach (var c in await _store.ImportAsync(dialog.FileName)) { c.Id = Guid.NewGuid(); _connections.Add(c); } await SaveAndRefreshAsync(); }
+        var dialog = new OpenFileDialog { Filter = "Bağlantı paketi (*.json)|*.json" };
+        if (dialog.ShowDialog(this) != true) return;
+        try
+        {
+            var result = await _store.ImportAsync(dialog.FileName, () => RequestTransferPassphrase(false), _protector);
+            if (result is null) return;
+            var existingIds = _connections.Select(connection => connection.Id).ToHashSet();
+            var added = result.Profiles.Where(connection => existingIds.Add(connection.Id)).ToList();
+            if (added.Count > 0)
+            {
+                await _store.SaveAsync(_connections.Concat(added));
+                foreach (var connection in added) _connections.Add(connection);
+                RefreshTree();
+            }
+            var message = $"{added.Count} bağlantı aktarıldı. {result.Profiles.Count - added.Count} mevcut kayıt atlandı.";
+            if (result.UnavailablePasswords > 0)
+                message += $"\n{result.UnavailablePasswords} eski parola bu Windows hesabında açılamadı. Parolaları yeniden gir.";
+            MessageBox.Show(this, message, "İçe aktarma tamamlandı");
+        }
         catch (Exception ex) { MessageBox.Show("Dosya içe aktarılamadı:\n" + ex.Message, "İçe aktarma", MessageBoxButton.OK, MessageBoxImage.Error); }
     }
     private async void ExportJson_Click(object sender, RoutedEventArgs e)
     {
-        var include = MessageBox.Show("Şifreler DPAPI ile şifrelenmiş biçimde dışa aktarılsın mı?\nHayır seçilirse şifre alanları boş bırakılır.", "Dışa aktarma", MessageBoxButton.YesNoCancel, MessageBoxImage.Question); if (include == MessageBoxResult.Cancel) return;
-        var dialog = new SaveFileDialog { Filter = "JSON dosyası|*.json", FileName = "rdp-baglantilari.json" }; if (dialog.ShowDialog() == true) await _store.ExportAsync(dialog.FileName, _connections, include == MessageBoxResult.Yes);
+        var include = MessageBox.Show(this,
+            "Kayıtlı parolalar da paylaşılsın mı?\n\nEvet: Bütün paket ayrı bir aktarım parolasıyla şifrelenir.\nHayır: Bağlantılar parolasız aktarılır.",
+            "Bağlantıları dışa aktar", MessageBoxButton.YesNoCancel, MessageBoxImage.Question, MessageBoxResult.No);
+        if (include == MessageBoxResult.Cancel) return;
+        var passphrase = include == MessageBoxResult.Yes ? RequestTransferPassphrase(true) : null;
+        if (include == MessageBoxResult.Yes && passphrase is null) return;
+        var dialog = new SaveFileDialog { Filter = "Bağlantı paketi (*.json)|*.json", FileName = "rdp-baglantilari.json" };
+        if (dialog.ShowDialog(this) != true) return;
+        try
+        {
+            await _store.ExportAsync(dialog.FileName, _connections, passphrase, _protector);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, ex.Message, "Dışa aktarma başarısız", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private string? RequestTransferPassphrase(bool creating)
+    {
+        var dialog = new Window
+        {
+            Owner = this, Title = "Aktarım parolası", Width = 420, SizeToContent = SizeToContent.Height,
+            ResizeMode = ResizeMode.NoResize, WindowStartupLocation = WindowStartupLocation.CenterOwner
+        };
+        var panel = new StackPanel { Margin = new Thickness(18) };
+        panel.Children.Add(new TextBlock
+        {
+            Text = creating ? "En az 12 karakterlik bir aktarım parolası belirle. Parolayı dosyadan ayrı bir kanalla paylaş."
+                : "Bu paketi hazırlayan kişinin belirlediği aktarım parolasını gir.",
+            TextWrapping = TextWrapping.Wrap
+        });
+        var password = new PasswordBox { Margin = new Thickness(0, 10, 0, 10), Padding = new Thickness(8) };
+        AutomationProperties.SetName(password, "Aktarım parolası");
+        panel.Children.Add(password);
+        var confirm = new Button { Content = "Devam et", IsDefault = true, IsEnabled = false };
+        password.PasswordChanged += (_, _) => confirm.IsEnabled = password.SecurePassword.Length >= (creating ? 12 : 1);
+        confirm.Click += (_, _) => dialog.DialogResult = true;
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+        buttons.Children.Add(new Button { Content = "İptal", IsCancel = true });
+        buttons.Children.Add(confirm);
+        panel.Children.Add(buttons);
+        dialog.Content = panel;
+        dialog.Loaded += (_, _) => password.Focus();
+        return dialog.ShowDialog() == true ? password.Password : null;
     }
     private async void ImportRdp_Click(object sender, RoutedEventArgs e)
     {
