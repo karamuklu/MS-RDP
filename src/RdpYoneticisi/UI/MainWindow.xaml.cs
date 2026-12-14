@@ -350,7 +350,13 @@ public partial class MainWindow : Window
         if (!_allowClose && _settings.MinimizeToTray) { e.Cancel = true; Hide(); _tray.ShowBalloonTip(1500, Title, "Uygulama sistem tepsisinde çalışmaya devam ediyor.", System.Windows.Forms.ToolTipIcon.Info); return; }
         _sessions.CloseAll(); _tray.Visible = false; _tray.Dispose(); Application.Current.Shutdown();
     }
-    private void RestoreFromTray() { Show(); WindowState = WindowState.Normal; Activate(); }
+    internal void RestoreFromTray()
+    {
+        if (_allowClose) return;
+        if (!IsVisible) Show();
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        Activate();
+    }
     private void ExitApplication() { _allowClose = true; Close(); }
 }
 
