@@ -17,12 +17,11 @@ public sealed class RdpSessionManager
     public void Remove(Guid id)
     {
         if (!_sessions.Remove(id, out var view)) return;
-        view.Disconnect();
         view.Dispose();
     }
     public void CloseAll()
     {
-        foreach (var view in _sessions.Values) { view.Disconnect(); view.Dispose(); }
+        foreach (var view in _sessions.Values) view.Dispose();
         _sessions.Clear();
     }
 }

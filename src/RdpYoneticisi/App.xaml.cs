@@ -1,4 +1,6 @@
 using System.IO;
+using System.IO.MemoryMappedFiles;
+using System.Runtime.InteropServices;
 using System.Security.Principal;
 using System.Windows;
 using System.Windows.Threading;
@@ -12,6 +14,7 @@ public partial class App : System.Windows.Application
     private Mutex? _instanceMutex;
     private EventWaitHandle? _showWindowSignal;
     private RegisteredWaitHandle? _showWindowWait;
+    private MemoryMappedFile? _instanceOwner;
     private bool _ownsInstance;
 
     protected override void OnStartup(StartupEventArgs e)
@@ -25,10 +28,13 @@ public partial class App : System.Windows.Application
         catch (AbandonedMutexException) { _ownsInstance = true; }
         if (!_ownsInstance)
         {
+            GrantForegroundToOwner(instanceName);
             _showWindowSignal.Set();
             Shutdown();
             return;
         }
+        _instanceOwner = MemoryMappedFile.CreateNew(instanceName + "-owner", sizeof(int));
+        using (var owner = _instanceOwner.CreateViewAccessor()) owner.Write(0, Environment.ProcessId);
 
         ThemeService.Apply(this, false);
         DispatcherUnhandledException += OnUiException;
@@ -46,10 +52,28 @@ public partial class App : System.Windows.Application
     {
         _showWindowWait?.Unregister(null);
         _showWindowSignal?.Dispose();
+        _instanceOwner?.Dispose();
         if (_ownsInstance) _instanceMutex?.ReleaseMutex();
         _instanceMutex?.Dispose();
         base.OnExit(e);
     }
+
+    private static void GrantForegroundToOwner(string instanceName)
+    {
+        try
+        {
+            using var mapping = MemoryMappedFile.OpenExisting(instanceName + "-owner", MemoryMappedFileRights.Read);
+            using var view = mapping.CreateViewAccessor(0, sizeof(int), MemoryMappedFileAccess.Read);
+            var pid = view.ReadInt32(0);
+            if (pid > 0) AllowSetForegroundWindow((uint)pid);
+        }
+        catch (IOException) { /* İlk pencere açılırken sinyal yine kuyrukta kalır. */ }
+        catch (UnauthorizedAccessException) { }
+    }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool AllowSetForegroundWindow(uint processId);
 
     private static void OnUiException(object sender, DispatcherUnhandledExceptionEventArgs e)
     {

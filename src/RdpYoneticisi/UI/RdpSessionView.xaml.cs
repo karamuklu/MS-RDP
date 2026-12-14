@@ -15,6 +15,7 @@ public partial class RdpSessionView : System.Windows.Controls.UserControl, IDisp
     private bool _initialized;
     private bool _disposing;
     private bool _reconnectPending;
+    private bool _disconnectPending;
     public event EventHandler<string>? StateChanged;
     public ConnectionProfile Profile => _profile;
 
@@ -38,14 +39,17 @@ public partial class RdpSessionView : System.Windows.Controls.UserControl, IDisp
         _client.Dock = System.Windows.Forms.DockStyle.Fill;
         RdpHost.Child = _client;
         _client.EndInit();
-        _client.OnConnected += (_, _) => Dispatcher.Invoke(() => SetState("Bağlandı", false));
+        _client.OnConnected += (_, _) => Dispatcher.Invoke(() =>
+        {
+            if (!_disposing && !_disconnectPending) SetState("Bağlandı", false);
+        });
         _client.OnDisconnected += (_, e) => Dispatcher.Invoke(() => OnDisconnected(e.discReason));
         _initialized = true;
     }
 
     public void Connect(bool savedOnly = false)
     {
-        if (_disposing) return;
+        if (_disposing || _disconnectPending) return;
         var stage = "ActiveX bileşenini hazırlama";
         try
         {
@@ -113,6 +117,12 @@ public partial class RdpSessionView : System.Windows.Controls.UserControl, IDisp
     private void OnDisconnected(int reason)
     {
         if (_disposing) return;
+        if (_disconnectPending)
+        {
+            _disconnectPending = false;
+            SetState("Bağlantı kesildi", true, "Oturum bağlantısı kapatıldı.", true);
+            return;
+        }
         if (_reconnectPending)
         {
             Dispatcher.BeginInvoke(new Action(() =>
@@ -143,7 +153,7 @@ public partial class RdpSessionView : System.Windows.Controls.UserControl, IDisp
 
     public void ReconnectWithSavedCredentials()
     {
-        if (_disposing || _reconnectPending) return;
+        if (_disposing || _reconnectPending || _disconnectPending) return;
         try
         {
             if (string.IsNullOrWhiteSpace(_profile.Username) || string.IsNullOrEmpty(_protector.Unprotect(_profile.EncryptedPassword)))
@@ -176,17 +186,42 @@ public partial class RdpSessionView : System.Windows.Controls.UserControl, IDisp
         try { dynamic rdp = _client; rdp.FullScreen = !rdp.FullScreen; } catch { }
     }
 
-    public void Disconnect()
+    public void DisconnectByUser()
     {
-        if (!_initialized) return;
-        try { if (_client.Connected != 0) _client.Disconnect(); } catch { }
+        if (_disposing || _disconnectPending) return;
+        _reconnectPending = false;
+        try
+        {
+            if (!_initialized || _client.Connected == 0)
+            {
+                SetState("Bağlantı kesildi", true, "Açık bağlantı yok.", true);
+                return;
+            }
+            _disconnectPending = true;
+            SetState("Bağlantı kesiliyor", true, "RDP bileşeninden kapanış bekleniyor…");
+            _client.Disconnect();
+        }
+        catch (Exception ex)
+        {
+            _disconnectPending = false;
+            SetState("Bağlantı kesilemedi", true, ex.GetBaseException().Message);
+        }
     }
 
     public void Dispose()
     {
         _disposing = true;
-        Disconnect();
-        RdpHost.Child = null;
-        _client.Dispose();
+        _reconnectPending = false;
+        try
+        {
+            if (!_disconnectPending && _initialized && _client.Connected != 0) _client.Disconnect();
+        }
+        catch (System.Runtime.InteropServices.COMException) { }
+        catch (InvalidOperationException) { }
+        finally
+        {
+            RdpHost.Child = null;
+            _client.Dispose();
+        }
     }
 }

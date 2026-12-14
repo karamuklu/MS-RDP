@@ -115,6 +115,15 @@ public partial class MainWindow : Window
         header.Children.Add(refresh);
         header.Children.Add(close);
         var tab = new TabItem { Header = header, Content = view, Tag = profile, AllowDrop = true };
+        var sessionMenu = new ContextMenu();
+        sessionMenu.Items.Add(Menu("Bağlantıyı kes", (_, _) => view.DisconnectByUser()));
+        sessionMenu.Items.Add(Menu("Yeniden bağlan", (_, _) =>
+        {
+            SessionTabs.SelectedItem = tab;
+            view.ReconnectWithSavedCredentials();
+        }));
+        sessionMenu.Items.Add(Menu("Sekmeyi kapat", (_, _) => CloseTab(tab)));
+        header.ContextMenu = sessionMenu;
         refresh.Click += (_, e) =>
         {
             e.Handled = true;
@@ -142,8 +151,8 @@ public partial class MainWindow : Window
     private void CloseTab(TabItem tab)
     {
         if (!SessionTabs.Items.Contains(tab)) return;
-        SessionTabs.Items.Remove(tab);
         if (tab.Tag is ConnectionProfile p) _sessions.Remove(p.Id);
+        SessionTabs.Items.Remove(tab);
         EmptyState.Visibility = SessionTabs.Items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         if (SessionTabs.Items.Count == 0) StatusText.Text = "Hazır";
     }
@@ -355,7 +364,9 @@ public partial class MainWindow : Window
         if (_allowClose) return;
         if (!IsVisible) Show();
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
-        Activate();
+        var modal = OwnedWindows.OfType<Window>().FirstOrDefault(window => window.IsVisible && window.IsActive)
+            ?? (!IsEnabled ? OwnedWindows.OfType<Window>().FirstOrDefault(window => window.IsVisible) : null);
+        (modal ?? this).Activate();
     }
     private void ExitApplication() { _allowClose = true; Close(); }
 }
