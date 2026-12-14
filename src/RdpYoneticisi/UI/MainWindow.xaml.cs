@@ -35,7 +35,7 @@ public partial class MainWindow : Window
         _settings.SidebarWidth = double.IsFinite(_settings.SidebarWidth) ? Math.Clamp(_settings.SidebarWidth, 200, 520) : 310;
         SetSidebarVisibility(_settings.SidebarVisible);
         SetToolbarVisibility(_settings.ToolbarVisible);
-        _tray = new System.Windows.Forms.NotifyIcon { Text = "RDP Yöneticisi", Visible = true, Icon = System.Drawing.SystemIcons.Application };
+        _tray = new System.Windows.Forms.NotifyIcon { Text = Title, Visible = true, Icon = System.Drawing.SystemIcons.Application };
         _tray.DoubleClick += (_, _) => Dispatcher.Invoke(RestoreFromTray);
         var menu = new System.Windows.Forms.ContextMenuStrip();
         menu.Items.Add("Göster", null, (_, _) => Dispatcher.Invoke(RestoreFromTray));
@@ -347,7 +347,7 @@ public partial class MainWindow : Window
 
     private void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
-        if (!_allowClose && _settings.MinimizeToTray) { e.Cancel = true; Hide(); _tray.ShowBalloonTip(1500, "RDP Yöneticisi", "Uygulama sistem tepsisinde çalışmaya devam ediyor.", System.Windows.Forms.ToolTipIcon.Info); return; }
+        if (!_allowClose && _settings.MinimizeToTray) { e.Cancel = true; Hide(); _tray.ShowBalloonTip(1500, Title, "Uygulama sistem tepsisinde çalışmaya devam ediyor.", System.Windows.Forms.ToolTipIcon.Info); return; }
         _sessions.CloseAll(); _tray.Visible = false; _tray.Dispose(); Application.Current.Shutdown();
     }
     private void RestoreFromTray() { Show(); WindowState = WindowState.Normal; Activate(); }

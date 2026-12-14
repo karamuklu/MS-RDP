@@ -1,5 +1,5 @@
-#define MyAppName "RDP Yöneticisi"
-#define MyAppVersion "1.0.9"
+#define MyAppName "MKA RDP"
+#define MyAppVersion "1.0.10"
 #define MyAppPublisher "Karamuklu"
 #define MyAppExeName "RdpYoneticisi.exe"
 
@@ -9,7 +9,8 @@ AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}
 DefaultDirName={autopf}\RDP Yöneticisi
-DefaultGroupName=RDP Yöneticisi
+DefaultGroupName=MKA RDP
+UsePreviousGroup=no
 DisableProgramGroupPage=yes
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible

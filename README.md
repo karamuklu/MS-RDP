@@ -1,4 +1,4 @@
-# RDP Yöneticisi
+# MKA RDP
 
 Windows 10/11 için modern, çok sekmeli ve uygulama içine gömülü Uzak Masaüstü yöneticisi. Harici `mstsc.exe` açmaz; Microsoft RDP ActiveX (`MsTscAx`) kullanır.
 
