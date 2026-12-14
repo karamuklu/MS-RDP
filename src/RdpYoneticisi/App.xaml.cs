@@ -16,6 +16,7 @@ public partial class App : System.Windows.Application
     private RegisteredWaitHandle? _showWindowWait;
     private MemoryMappedFile? _instanceOwner;
     private bool _ownsInstance;
+    private readonly CancellationTokenSource _vpnRequests = new();
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -43,13 +44,42 @@ public partial class App : System.Windows.Application
         var window = new MainWindow();
         MainWindow = window;
         window.Show();
+        _ = ReceiveVpnRequests(window, identity.User!.Value, _vpnRequests.Token);
         _showWindowWait = ThreadPool.RegisterWaitForSingleObject(_showWindowSignal,
             (_, _) => Dispatcher.BeginInvoke(new Action(window.RestoreFromTray)),
             null, Timeout.Infinite, executeOnlyOnce: false);
     }
 
+    private static async Task ReceiveVpnRequests(MainWindow window, string user, CancellationToken stopping)
+    {
+        while (!stopping.IsCancellationRequested)
+        {
+            try
+            {
+                using var pipe = new System.IO.Pipes.NamedPipeServerStream(
+                    $"MKA-RDP-VPN-v1-{user}", System.IO.Pipes.PipeDirection.InOut, 1,
+                    System.IO.Pipes.PipeTransmissionMode.Byte,
+                    System.IO.Pipes.PipeOptions.Asynchronous | System.IO.Pipes.PipeOptions.CurrentUserOnly);
+                await pipe.WaitForConnectionAsync(stopping).ConfigureAwait(false);
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stopping);
+                timeout.CancelAfter(TimeSpan.FromSeconds(12));
+                var payload = new byte[16];
+                await pipe.ReadExactlyAsync(payload, timeout.Token).ConfigureAwait(false);
+                var id = new Guid(payload);
+                byte result = await window.Dispatcher.InvokeAsync(
+                    () => window.OpenFromVpn(id), DispatcherPriority.Normal, timeout.Token);
+                await pipe.WriteAsync(new[] { result }, timeout.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (stopping.IsCancellationRequested) { return; }
+            catch (OperationCanceledException) { }
+            catch (IOException) { await Task.Delay(100).ConfigureAwait(false); }
+            catch (Exception error) { Log(error); await Task.Delay(250).ConfigureAwait(false); }
+        }
+    }
+
     protected override void OnExit(ExitEventArgs e)
     {
+        _vpnRequests.Cancel();
         _showWindowWait?.Unregister(null);
         _showWindowSignal?.Dispose();
         _instanceOwner?.Dispose();
