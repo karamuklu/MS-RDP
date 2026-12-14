@@ -13,7 +13,8 @@
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <AssemblyName>RdpYoneticisi</AssemblyName>
     <RootNamespace>RdpYoneticisi</RootNamespace>
-    <Version>1.0.10</Version>
+    <Version>1.0.11</Version>
+    <ApplicationIcon>MkaRdp.ico</ApplicationIcon>
     <Product>MKA RDP</Product>
     <PublishSingleFile>true</PublishSingleFile>
     <SelfContained>true</SelfContained>

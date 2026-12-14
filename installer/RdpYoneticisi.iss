@@ -1,5 +1,5 @@
 #define MyAppName "MKA RDP"
-#define MyAppVersion "1.0.10"
+#define MyAppVersion "1.0.11"
 #define MyAppPublisher "Karamuklu"
 #define MyAppExeName "RdpYoneticisi.exe"
 
@@ -21,6 +21,7 @@ SolidCompression=yes
 WizardStyle=modern
 PrivilegesRequired=lowest
 UninstallDisplayIcon={app}\{#MyAppExeName}
+SetupIconFile=..\src\RdpYoneticisi\MkaRdp.ico
 CloseApplications=yes
 
 [Languages]
