@@ -25,6 +25,7 @@ public partial class MainWindow : Window
     private readonly System.Windows.Forms.NotifyIcon _tray;
     private bool _allowClose;
     private bool _manualDark;
+    private bool _connectionsLoaded;
 
     public MainWindow()
     {
@@ -41,7 +42,7 @@ public partial class MainWindow : Window
         menu.Items.Add("Göster", null, (_, _) => Dispatcher.Invoke(RestoreFromTray));
         menu.Items.Add("Çıkış", null, (_, _) => Dispatcher.Invoke(ExitApplication));
         _tray.ContextMenuStrip = menu;
-        Loaded += async (_, _) => { _connections.Clear(); foreach (var item in await _store.LoadAsync()) _connections.Add(item); RefreshTree(); _ = RefreshPingsAsync(); };
+        Loaded += async (_, _) => { _connections.Clear(); foreach (var item in await _store.LoadAsync()) _connections.Add(item); _connectionsLoaded = true; RefreshTree(); _ = RefreshPingsAsync(); };
     }
 
     private void RefreshTree()
@@ -359,6 +360,16 @@ public partial class MainWindow : Window
         if (!_allowClose && _settings.MinimizeToTray) { e.Cancel = true; Hide(); _tray.ShowBalloonTip(1500, Title, "Uygulama sistem tepsisinde çalışmaya devam ediyor.", System.Windows.Forms.ToolTipIcon.Info); return; }
         _sessions.CloseAll(); _tray.Visible = false; _tray.Dispose(); Application.Current.Shutdown();
     }
+    internal byte OpenFromVpn(Guid id)
+    {
+        if (!IsLoaded || !IsEnabled || _allowClose || !_connectionsLoaded) return 2;
+        var matches = _connections.Where(profile => profile.Id == id).Take(2).ToArray();
+        if (id == Guid.Empty || matches.Length != 1) return 0;
+        RestoreFromTray();
+        OpenSession(matches[0]);
+        return 1;
+    }
+
     internal void RestoreFromTray()
     {
         if (_allowClose) return;
