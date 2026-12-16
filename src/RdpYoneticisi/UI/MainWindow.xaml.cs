@@ -35,7 +35,6 @@ public partial class MainWindow : Window
         ThemeService.Apply(Application.Current, _manualDark);
         _settings.SidebarWidth = double.IsFinite(_settings.SidebarWidth) ? Math.Clamp(_settings.SidebarWidth, 200, 520) : 310;
         SetSidebarVisibility(_settings.SidebarVisible);
-        SetToolbarVisibility(_settings.ToolbarVisible);
         _tray = new System.Windows.Forms.NotifyIcon { Text = Title, Visible = true, Icon = System.Drawing.SystemIcons.Application };
         _tray.DoubleClick += (_, _) => Dispatcher.Invoke(RestoreFromTray);
         var menu = new System.Windows.Forms.ContextMenuStrip();
@@ -181,23 +180,6 @@ public partial class MainWindow : Window
     private void SearchBox_TextChanged(object sender, TextChangedEventArgs e) => RefreshTree();
 
     private void ToggleSidebar_Click(object sender, RoutedEventArgs e) => ToggleSidebar();
-    private void ToggleToolbar_Click(object sender, RoutedEventArgs e) => ToggleToolbar();
-
-    private void ToggleToolbar()
-    {
-        _settings.ToolbarVisible = !_settings.ToolbarVisible;
-        SetToolbarVisibility(_settings.ToolbarVisible);
-        _settingsStore.Save(_settings);
-    }
-
-    private void SetToolbarVisibility(bool show)
-    {
-        ToolbarContent.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-        ToolbarToggle.Content = show ? "⌃" : "⌄  Menüyü göster";
-        var label = show ? "Üst menüyü gizle" : "Üst menüyü göster";
-        ToolbarToggle.ToolTip = $"{label} (Ctrl+Shift+B)";
-        AutomationProperties.SetName(ToolbarToggle, label);
-    }
     private void ToggleSidebar()
     {
         var show = !_settings.SidebarVisible;
@@ -212,6 +194,7 @@ public partial class MainWindow : Window
         SidebarColumn.MinWidth = show ? 200 : 0;
         SidebarColumn.Width = new GridLength(show ? _settings.SidebarWidth : 0);
         Sidebar.Visibility = SidebarSplitter.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        SidebarToggle.Content = show ? "Paneli gizle" : "Paneli göster";
     }
 
     private void GridSplitter_DragCompleted(object sender, System.Windows.Controls.Primitives.DragCompletedEventArgs e)
@@ -233,7 +216,6 @@ public partial class MainWindow : Window
 
     private void Window_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
-        if (e.Key == Key.B && Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift)) { ToggleToolbar(); e.Handled = true; }
         if (e.Key == Key.B && Keyboard.Modifiers == ModifierKeys.Control) { ToggleSidebar(); e.Handled = true; }
         if (e.Key == Key.F11 && SessionTabs.SelectedItem is TabItem { Content: RdpSessionView view }) { view.ToggleFullScreen(); e.Handled = true; }
     }

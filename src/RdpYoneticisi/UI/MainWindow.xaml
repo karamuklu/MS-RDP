@@ -25,13 +25,9 @@
   </Window.Resources>
   <Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="26"/></Grid.RowDefinitions>
     <Border Grid.Row="0" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
-      <DockPanel Margin="9,0">
-      <Button x:Name="ToolbarToggle" DockPanel.Dock="Right" Padding="8,0" MinWidth="32" Height="23"
-              Margin="2,1" VerticalAlignment="Center" Click="ToggleToolbar_Click"/>
-      <StackPanel x:Name="ToolbarContent" Orientation="Horizontal" Height="41" VerticalAlignment="Center">
-        <Image Source="{StaticResource MkaLogo}" Width="30" Height="30" VerticalAlignment="Center"/>
-        <TextBlock Text="MKA RDP" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" Margin="8,0,10,0"/>
-        <Button Content="☰" Width="29" Height="28" Padding="0" AutomationProperties.Name="Bağlantı paneli" ToolTip="Bağlantı panelini göster/gizle (Ctrl+B)" Click="ToggleSidebar_Click"/>
+      <StackPanel Orientation="Horizontal" Height="33" Margin="4,0" VerticalAlignment="Center">
+        <Button x:Name="SidebarToggle" Height="25" Padding="8,0" VerticalAlignment="Center"
+                ToolTip="Bağlantı panelini göster/gizle (Ctrl+B)" Click="ToggleSidebar_Click"/>
         <Menu Margin="4,0,0,0" Background="Transparent" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center">
           <MenuItem Header="_Dosya" Padding="9,5">
             <MenuItem Header="JSON içe aktar" Click="ImportJson_Click"/>
@@ -40,8 +36,6 @@
             <Separator/><MenuItem Header="Çıkış" Click="Exit_Click"/>
           </MenuItem>
           <MenuItem Header="_Görünüm" Padding="9,5">
-            <MenuItem Header="Üst menüyü gizle" InputGestureText="Ctrl+Shift+B" Click="ToggleToolbar_Click"/>
-            <MenuItem Header="Bağlantı panelini göster/gizle" InputGestureText="Ctrl+B" Click="ToggleSidebar_Click"/>
             <MenuItem Header="Temayı değiştir" Click="ToggleTheme_Click"/>
           </MenuItem>
           <MenuItem Header="_Yardım" Padding="9,5">
@@ -49,7 +43,6 @@
           </MenuItem>
         </Menu>
       </StackPanel>
-      </DockPanel>
     </Border>
     <Grid Grid.Row="1"><Grid.ColumnDefinitions>
       <ColumnDefinition x:Name="SidebarColumn" Width="310" MaxWidth="520"/>
