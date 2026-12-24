@@ -85,6 +85,8 @@ public partial class MainWindow : Window
             Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center
         };
         monitor.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, connected ? "ConnectedBrush" : "MutedBrush");
+        if (connected)
+            monitor.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "ConnectedBrush");
         var title = new TextBlock { Text = profile.Name, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
         var address = new TextBlock { Text = profile.DisplayAddress, FontSize = 11, Foreground = (Brush)FindResource("MutedBrush") };
         var text = new StackPanel(); text.Children.Add(title); text.Children.Add(address);

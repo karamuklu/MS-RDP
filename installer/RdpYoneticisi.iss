@@ -1,5 +1,5 @@
 #define MyAppName "MKA RDP"
-#define MyAppVersion "1.0.16"
+#define MyAppVersion "1.0.17"
 #define MyAppPublisher "Karamuklu"
 #define MyAppExeName "RdpYoneticisi.exe"
 
