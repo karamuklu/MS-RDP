@@ -18,6 +18,7 @@ public partial class RdpSessionView : System.Windows.Controls.UserControl, IDisp
     private bool _disconnectPending;
     public event EventHandler<string>? StateChanged;
     public ConnectionProfile Profile => _profile;
+    public bool IsConnected { get; private set; }
 
     public RdpSessionView(ConnectionProfile profile, CredentialProtector protector)
     {
@@ -141,6 +142,7 @@ public partial class RdpSessionView : System.Windows.Controls.UserControl, IDisp
 
     private void SetState(string state, bool overlay, string? message = null, bool reconnect = false)
     {
+        IsConnected = state == "Bağlandı";
         StatusTitle.Text = state;
         StatusMessage.Text = message ?? "";
         StatusOverlay.Visibility = overlay ? Visibility.Visible : Visibility.Collapsed;

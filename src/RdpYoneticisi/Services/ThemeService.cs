@@ -15,6 +15,7 @@ public static class ThemeService
     public static void Apply(System.Windows.Application app, bool? dark = null)
     {
         var useDark = dark ?? IsSystemDark();
+        app.Resources["ConnectedBrush"] = new SolidColorBrush((Color)ColorConverter.ConvertFromString(useDark ? "#72D99D" : "#166534"));
         app.Resources["WindowBrush"] = new SolidColorBrush((Color)ColorConverter.ConvertFromString(useDark ? "#111318" : "#F3F5F8"));
         app.Resources["SurfaceBrush"] = new SolidColorBrush((Color)ColorConverter.ConvertFromString(useDark ? "#191C23" : "#FFFFFF"));
         app.Resources["Surface2Brush"] = new SolidColorBrush((Color)ColorConverter.ConvertFromString(useDark ? "#242832" : "#E9EDF4"));

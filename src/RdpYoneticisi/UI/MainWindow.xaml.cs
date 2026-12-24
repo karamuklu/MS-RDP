@@ -46,27 +46,59 @@ public partial class MainWindow : Window
 
     private void RefreshTree()
     {
+        var selectedId = (ConnectionTree.SelectedItem as TreeViewItem)?.Tag is ConnectionProfile selected ? selected.Id : Guid.Empty;
+        var expanded = ConnectionTree.Items.OfType<TreeViewItem>().ToDictionary(item => (string)item.Tag, item => item.IsExpanded);
+        AllConnectionsFilter.Content = $"Tüm bağlantılar · {_connections.Count}";
+        ActiveConnectionsFilter.Content = $"Aktif oturumlar · {_connections.Count(c => IsSessionConnected(c.Id))}";
         ConnectionTree.Items.Clear();
         var filter = SearchBox.Text.Trim();
         var items = _connections.Where(c => string.IsNullOrEmpty(filter) || c.Name.Contains(filter, StringComparison.CurrentCultureIgnoreCase) || c.Server.Contains(filter, StringComparison.OrdinalIgnoreCase));
+        if (ActiveConnectionsFilter.IsChecked == true) items = items.Where(c => IsSessionConnected(c.Id));
         foreach (var group in items.GroupBy(c => string.IsNullOrWhiteSpace(c.Group) ? "Genel" : c.Group).OrderBy(g => g.Key))
         {
             var heading = new TextBlock { Text = $"{group.Key}  ·  {group.Count()}", FontWeight = FontWeights.SemiBold };
-            var root = new TreeViewItem { Header = heading, Tag = group.Key, IsExpanded = true, Padding = new Thickness(6, 5, 4, 5) };
-            foreach (var profile in group.OrderBy(c => c.Name)) root.Items.Add(CreateConnectionNode(profile));
+            var root = new TreeViewItem { Header = heading, Tag = group.Key, IsExpanded = filter.Length > 0 || !expanded.TryGetValue(group.Key, out var open) || open, Padding = new Thickness(6, 5, 4, 5) };
             ConnectionTree.Items.Add(root);
+            foreach (var profile in group.OrderBy(c => c.Name))
+            {
+                var node = CreateConnectionNode(profile);
+                root.Items.Add(node);
+                if (profile.Id == selectedId) node.IsSelected = true;
+            }
         }
+    }
+
+    private bool IsSessionConnected(Guid id) => _sessions.Sessions.TryGetValue(id, out var session) && session.IsConnected;
+
+    private void ConnectionScope_Changed(object sender, RoutedEventArgs e)
+    {
+        if (ConnectionTree is not null && _connectionsLoaded) RefreshTree();
     }
 
     private TreeViewItem CreateConnectionNode(ConnectionProfile profile)
     {
-        var dot = new System.Windows.Shapes.Ellipse { Width = 9, Height = 9, Fill = profile.IsOnline switch { true => Brushes.LimeGreen, false => Brushes.IndianRed, _ => Brushes.Gray }, Margin = new Thickness(0, 0, 9, 0) };
+        var connected = IsSessionConnected(profile.Id);
+        var monitor = new System.Windows.Shapes.Path
+        {
+            Data = Geometry.Parse("M 1,1 H 14 V 10 H 1 Z M 7.5,10 V 13 M 4,13 H 11"),
+            Stretch = Stretch.Uniform, Width = 14, Height = 14, StrokeThickness = 1.5,
+            Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center
+        };
+        monitor.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, connected ? "ConnectedBrush" : "MutedBrush");
         var title = new TextBlock { Text = profile.Name, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
         var address = new TextBlock { Text = profile.DisplayAddress, FontSize = 11, Foreground = (Brush)FindResource("MutedBrush") };
         var text = new StackPanel(); text.Children.Add(title); text.Children.Add(address);
         var panel = new DockPanel();
-        DockPanel.SetDock(dot, Dock.Left);
-        panel.Children.Add(dot);
+        DockPanel.SetDock(monitor, Dock.Left);
+        panel.Children.Add(monitor);
+        if (connected)
+        {
+            var badge = new TextBlock { Text = "Bağlı", FontSize = 11, FontWeight = FontWeights.SemiBold, Margin = new Thickness(7, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+            badge.SetResourceReference(TextBlock.ForegroundProperty, "ConnectedBrush");
+            DockPanel.SetDock(badge, Dock.Right);
+            panel.Children.Add(badge);
+            title.SetResourceReference(TextBlock.ForegroundProperty, "ConnectedBrush");
+        }
         panel.Children.Add(text);
         var node = new TreeViewItem { Header = panel, Tag = profile, ToolTip = string.IsNullOrWhiteSpace(profile.Notes) ? profile.DisplayAddress : profile.Notes, Style = (Style)FindResource("ConnectionCard") };
         node.PreviewMouseMove += ConnectionNode_MouseMove;
@@ -144,7 +176,12 @@ public partial class MainWindow : Window
             DragDrop.DoDragDrop(grip, tab, DragDropEffects.Move);
         };
         close.Click += (_, e) => { e.Handled = true; CloseTab(tab); };
-        view.StateChanged += (_, state) => { dot.Fill = state == "Bağlandı" ? Brushes.LimeGreen : state == "Bağlanıyor" ? Brushes.Goldenrod : Brushes.IndianRed; StatusText.Text = $"{profile.Name}: {state}"; };
+        view.StateChanged += (_, state) =>
+        {
+            dot.Fill = view.IsConnected ? Brushes.LimeGreen : state == "Bağlanıyor" ? Brushes.Goldenrod : Brushes.IndianRed;
+            StatusText.Text = $"{profile.Name}: {state}";
+            RefreshTree();
+        };
         SessionTabs.Items.Add(tab); SessionTabs.SelectedItem = tab; EmptyState.Visibility = Visibility.Collapsed;
     }
 
@@ -153,6 +190,7 @@ public partial class MainWindow : Window
         if (!SessionTabs.Items.Contains(tab)) return;
         if (tab.Tag is ConnectionProfile p) _sessions.Remove(p.Id);
         SessionTabs.Items.Remove(tab);
+        RefreshTree();
         EmptyState.Visibility = SessionTabs.Items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         if (SessionTabs.Items.Count == 0) StatusText.Text = "Hazır";
     }
